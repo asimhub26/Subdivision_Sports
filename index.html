@@ -574,7 +574,7 @@
 
 
   // Dual-Mode Backend Bridge: Works inside Google Apps Script AND on GitHub Pages (index.html)
-  const GAS_WEBAPP_URL = localStorage.getItem('hs_gas_webapp_url') || '';
+  const GAS_WEBAPP_URL = localStorage.getItem('hs_gas_webapp_url') || 'https://script.google.com/macros/s/AKfycbyXmxMjPaWCFYAALBVTQ_RD9DhOiqirv3zvlhQTj87nTFjyHDUDUFfR9xGy_xyVuh3i/exec';
 
   function callServer(fnName, argsArray, onSuccess, onFailure) {
     if (typeof google !== 'undefined' && google.script && google.script.run) {
