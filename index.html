@@ -222,6 +222,55 @@
     }
     .sidebar-backdrop.show { display: block; }
 
+
+    /* Per-Unit Separate Page (A4 Landscape) */
+    .unit-page-section {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 22px;
+      page-break-after: always;
+      break-after: page;
+    }
+    .unit-page-section:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+    .unit-page-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 2px solid #0f172a;
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+    }
+    .unit-page-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+      text-transform: uppercase;
+    }
+    .unit-page-sub {
+      font-size: 12px;
+      font-weight: 700;
+      color: #059669;
+    }
+    @media print {
+      @page { size: A4 landscape; margin: 10mm; }
+      .unit-page-section {
+        border: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        page-break-after: always !important;
+        break-after: page !important;
+      }
+      .unit-page-section:last-child {
+        page-break-after: auto !important;
+        break-after: auto !important;
+      }
+    }
+
     /* Result Entry Styles */
     .res-info-banner {
       background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46;
@@ -513,6 +562,11 @@
     searchQuery: ''
   };
 
+  let VIEW_LIST_STATE = {
+    unitFilter: 'ALL',
+    catFilter: 'ALL'
+  };
+
   let EDIT_HUB_STATE = {
     category: 'Student Update',
     targetUnit: ''
@@ -520,7 +574,7 @@
 
 
   // Dual-Mode Backend Bridge: Works inside Google Apps Script AND on GitHub Pages (index.html)
-  const GAS_WEBAPP_URL = localStorage.getItem('hs_gas_webapp_url') || 'https://script.google.com/macros/s/AKfycbyXmxMjPaWCFYAALBVTQ_RD9DhOiqirv3zvlhQTj87nTFjyHDUDUFfR9xGy_xyVuh3i/exec';
+  const GAS_WEBAPP_URL = localStorage.getItem('hs_gas_webapp_url') || '';
 
   function callServer(fnName, argsArray, onSuccess, onFailure) {
     if (typeof google !== 'undefined' && google.script && google.script.run) {
@@ -709,11 +763,12 @@
     if (!el) return window.print();
     showToast('Generating PDF file, please wait...');
     const opt = {
-      margin: 8,
+      margin: [8, 8, 8, 8],
       filename: filename + '_2026.pdf',
       image: { type: 'jpeg', quality: 0.98 },
       html2canvas: { scale: 2, useCORS: true },
-      jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
+      pagebreak: { mode: ['css', 'legacy'], after: '.unit-page-section' }
     };
     html2pdf().set(opt).from(el).save().then(() => {
       showToast('✅ PDF Downloaded: ' + filename + '_2026.pdf');
@@ -1391,28 +1446,146 @@
     }
   }
 
-  // 4. CONSOLIDATED LISTS
+  // 4. CONSOLIDATED LISTS (Ordered by 'Circle and subdivision' sheet, Chest No starts at 1, Separate A4 Landscape Page per Unit, Category & Unit Dropdown Filters)
   function renderConsolidatedList(level) {
     const view = document.getElementById('appView');
     const cached = level === 'Subdivision' ? ALL_SUBDIV_ATHLETES : ALL_DIST_ATHLETES;
+    const orderedUnits = level === 'Subdivision' ? (CONFIG.circles || []) : (CONFIG.subdivisions || []);
 
     const renderTable = (list) => {
-      view.innerHTML = `
-        <div class="card" id="consCard">
-          <div class="toolbar">
-            <h3>${level} Participant List (${list.length} Athletes)</h3>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button class="btn btn-outline no-print" onclick="refreshConsolidated('${level}')">🔄 Refresh</button>
-              ${getExportButtons('consCard', level + '_Participant_List')}
+      // Strictly ensure chest numbers follow 'Circle and subdivision' sheet order starting from 1
+      const unitOrderMap = {};
+      orderedUnits.forEach((u, idx) => { unitOrderMap[u.toUpperCase()] = idx; });
+
+      const sortedList = [...list].sort((a, b) => {
+        const uA = (a.circle || a.source || '').replace(' (Auto)', '').toUpperCase();
+        const uB = (b.circle || b.source || '').replace(' (Auto)', '').toUpperCase();
+        const oA = unitOrderMap[uA] !== undefined ? unitOrderMap[uA] : 999;
+        const oB = unitOrderMap[uB] !== undefined ? unitOrderMap[uB] : 999;
+        return oA - oB;
+      }).map((p, idx) => ({ ...p, chestNo: idx + 1 }));
+
+      const catOptions = [
+        { key: 'ALL', label: 'All Categories' },
+        { key: 'A_BOYS', label: 'Group A · BOYS' },
+        { key: 'A_GIRLS', label: 'Group A · GIRLS' },
+        { key: 'B_BOYS', label: 'Group B · BOYS' },
+        { key: 'B_GIRLS', label: 'Group B · GIRLS' },
+        { key: 'C_BOYS', label: 'Group C · BOYS' },
+        { key: 'C_GIRLS', label: 'Group C · GIRLS' },
+        { key: 'CWSN-A_BOYS', label: 'CWSN-A · BOYS' },
+        { key: 'CWSN-A_GIRLS', label: 'CWSN-A · GIRLS' },
+        { key: 'CWSN-B_BOYS', label: 'CWSN-B · BOYS' },
+        { key: 'CWSN-B_GIRLS', label: 'CWSN-B · GIRLS' }
+      ];
+
+      // Determine which units to display in exact sheet order
+      const unitsToRender = (VIEW_LIST_STATE.unitFilter !== 'ALL' && orderedUnits.includes(VIEW_LIST_STATE.unitFilter))
+        ? [VIEW_LIST_STATE.unitFilter]
+        : orderedUnits;
+
+      // Filter by category dropdown if chosen
+      const filterByCat = (arr) => {
+        if (VIEW_LIST_STATE.catFilter === 'ALL') return arr;
+        return arr.filter(p => `${p.group}_${p.gender}` === VIEW_LIST_STATE.catFilter);
+      };
+
+      const sectionsHtml = unitsToRender.map(unitName => {
+        const unitAthletes = filterByCat(sortedList.filter(p => {
+          const pUnit = (p.circle || p.source || '').replace(' (Auto)', '').toUpperCase();
+          return pUnit === unitName.toUpperCase();
+        }));
+        if (!unitAthletes.length && VIEW_LIST_STATE.unitFilter === 'ALL') return '';
+
+        const catLabel = VIEW_LIST_STATE.catFilter === 'ALL' ? 'All Categories' : VIEW_LIST_STATE.catFilter.replace('_', ' · ');
+        return `
+          <div class="unit-page-section">
+            <div class="unit-page-header">
+              <div>
+                <div class="unit-page-title">${level === 'Subdivision' ? 'CIRCLE' : 'SUBDIVISION'}: ${unitName}</div>
+                <div class="unit-page-sub">${level} Sports Meet 2026 &nbsp;|&nbsp; ${catLabel}</div>
+              </div>
+              <div style="font-size:12px; font-weight:700; color:#334155;">
+                Total Participants: ${unitAthletes.length}
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:48px;">Sl</th>
+                    <th style="width:72px;">Chest No</th>
+                    <th>Group</th>
+                    <th>Gender</th>
+                    <th>Event-1</th>
+                    <th>Event-2</th>
+                    <th>Participant's Name</th>
+                    <th>School Name</th>
+                    <th>UDISE</th>
+                    <th>Bangla Siksha ID</th>
+                    <th>Guardians Name</th>
+                    <th>DOB</th>
+                    <th>Class</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${unitAthletes.length ? unitAthletes.map((p, i) => `
+                    <tr>
+                      <td>${i + 1}</td>
+                      <td><b>${p.chestNo}</b></td>
+                      <td>${p.group}</td>
+                      <td>${p.gender}</td>
+                      <td>${p.event1}</td>
+                      <td>${p.event2}</td>
+                      <td><b>${p.name}</b></td>
+                      <td>${p.school}</td>
+                      <td>${p.udise || ''}</td>
+                      <td>${p.bsid}</td>
+                      <td>${p.guardian || ''}</td>
+                      <td>${p.dob}</td>
+                      <td>${p.studentClass || ''}</td>
+                    </tr>
+                  `).join('') : `<tr><td colspan="13" style="text-align:center;padding:18px;">No participants found for ${unitName} in selected category.</td></tr>`}
+                </tbody>
+              </table>
             </div>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Chest No</th><th>${level==='Subdivision'?'Circle':'Subdivision'}</th><th>Group</th><th>Gender</th><th>Event-1</th><th>Event-2</th><th>Name</th><th>School</th><th>Bangla Siksha ID</th><th>DOB</th><th>Class</th></tr></thead>
-              <tbody>
-                ${list.length ? list.map(p => `<tr><td><b>${p.chestNo}</b></td><td>${p.circle||p.source}</td><td>${p.group}</td><td>${p.gender}</td><td>${p.event1}</td><td>${p.event2}</td><td><b>${p.name}</b></td><td>${p.school}</td><td>${p.bsid}</td><td>${p.dob}</td><td>${p.studentClass||''}</td></tr>`).join('') : `<tr><td colspan="11" style="text-align:center;padding:20px;">No participants found in ${level} sheets yet.</td></tr>`}
-              </tbody>
-            </table>
+        `;
+      }).join('');
+
+      const totalShown = filterByCat(VIEW_LIST_STATE.unitFilter === 'ALL'
+        ? sortedList
+        : sortedList.filter(p => (p.circle || p.source || '').replace(' (Auto)', '').toUpperCase() === VIEW_LIST_STATE.unitFilter.toUpperCase())
+      ).length;
+
+      view.innerHTML = `
+        <div class="card" id="consCard">
+          <div class="toolbar no-print">
+            <div>
+              <h3>${level} Participant List (${totalShown} Athletes)</h3>
+              <p style="font-size:11.5px; color:var(--muted);">Ordered by 'Circle and subdivision' sheet • Chest No starts from 1 • Separate A4 Landscape page per unit</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button class="btn btn-outline" onclick="refreshConsolidated('${level}')">🔄 Refresh</button>
+              ${getExportButtons('consPrintPages', level + '_Participant_List')}
+            </div>
+          </div>
+
+          <div class="res-filter-bar no-print">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <b>Filter:</b>
+              <select style="width:205px;" onchange="VIEW_LIST_STATE.unitFilter=this.value; renderConsolidatedList('${level}');">
+                <option value="ALL">All ${level === 'Subdivision' ? 'Circles' : 'Subdivisions'} (${orderedUnits.length})</option>
+                ${orderedUnits.map(u => `<option value="${u}" ${VIEW_LIST_STATE.unitFilter===u?'selected':''}>${u}</option>`).join('')}
+              </select>
+              <select style="width:190px;" onchange="VIEW_LIST_STATE.catFilter=this.value; renderConsolidatedList('${level}');">
+                ${catOptions.map(c => `<option value="${c.key}" ${VIEW_LIST_STATE.catFilter===c.key?'selected':''}>${c.label}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div id="consPrintPages">
+            ${sectionsHtml || `<div style="text-align:center;padding:24px;color:var(--muted);">No participant records found in ${level} sheets yet.</div>`}
           </div>
         </div>
       `;
